@@ -183,7 +183,8 @@ showCSR() {
   fi
 
   local tmp_file subject country state city company section domain email
-  local algorithm key_size key_info
+  local key_algo key_size key_info
+  local field
 
   tmp_file=$(createTempFile)
 
@@ -193,13 +194,23 @@ showCSR() {
   fi
 
   subject=$(grep 'Subject:' "$tmp_file" | sed 's/^ *Subject: //' | sed 's/ = /=/g' | sed 's/, /,/g' | tr '/' ',')
-  country=$(echo "$subject" | cut -f1 -d',' | cut -f2 -d'=')
-  state=$(echo "$subject" | cut -f2 -d',' | cut -f2 -d'=')
-  city=$(echo "$subject" | cut -f3 -d',' | cut -f2 -d'=')
-  company=$(echo "$subject" | cut -f4 -d',' | cut -f2 -d'=')
-  section=$(echo "$subject" | cut -f5 -d',' | cut -f2 -d'=')
-  domain=$(echo "$subject" | cut -f6 -d',' | cut -f2 -d'=')
-  email=$(echo "$subject" | cut -f7 -d',' | cut -f2 -d'=')
+
+  local -a subject_fields
+
+  IFS=',' read -ra subject_fields <<< "$subject"
+
+  for field in "${subject_fields[@]}" ; do
+    case "$field" in
+      C=*)            country="${field#*=}" ;;
+      ST=*)           state="${field#*=}" ;;
+      L=*)            city="${field#*=}" ;;
+      O=*)            company="${field#*=}" ;;
+      OU=*)           section="${field#*=}" ;;
+      CN=*)           domain="${field#*=}" ;;
+      emailAddress=*) email="${field#*=}" ;;
+    esac
+  done
+
   key_algo=$(grep 'Public Key Algorithm:' "$tmp_file" | cut -f2 -d':' | tr -d ' ')
   key_size=$(grep 'Public-Key:' "$tmp_file" | cut -f2 -d':')
 
