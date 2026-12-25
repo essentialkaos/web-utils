@@ -746,16 +746,15 @@ generateHPKHHash() {
 # Echo: No
 isChain() {
   local file="$1"
+  local count
 
-  if [[ ! -f $file ]] ; then
+  if [[ ! -f "$file" ]] ; then
     return 1
   fi
 
-  if ! grep -q "BEGIN CERTIFICATE" "$file" ; then
-    return 1
-  fi
+  count=$(grep -c -- '-----BEGIN CERTIFICATE-----' "$file")
 
-  return 0
+  [[ "$count" -gt 1 ]]
 }
 
 # Extract certificate from chain to file
