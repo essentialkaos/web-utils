@@ -481,7 +481,13 @@ checkOCSP() {
 
   tmp_file=$(createTempFile)
 
-  openssl s_client -servername "$server_name" -connect "$domain:443" -tls1 -tlsextdebug -status 2>&1 < /dev/null &> "$tmp_file"
+  openssl s_client -servername "$server_name" -connect "${domain}:443" -tlsextdebug -status < /dev/null &> "$tmp_file"
+
+  if ! grep -q 'CONNECTED(' "$tmp_file" ; then
+    rm -f "$tmp_file" &> /dev/null
+    error "Unable to connect to ${CL_BL_RED}${domain}:443${CL_RED}"
+    return 1
+  fi
 
   if ! grep -q 'OCSP Response Status: successful' "$tmp_file" ; then
     rm -f "$tmp_file" &> /dev/null
