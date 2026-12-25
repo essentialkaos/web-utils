@@ -88,12 +88,7 @@ SHORT_OPTS="E:!ecc s:size h:!help v:!version nc:!no_color"
 # Code: No
 # Echo: No
 main() {
-  if [[ -n "$no_color" || -n "$NO_COLOR" ]] || [[ ! -c /dev/stdout && -z $FAKETTY ]] ; then
-    unset NORM BOLD CL_ITLC UNLN RED GREEN YELLOW BLUE MAG CYAN GREY DARK
-    unset CL_NORM CL_BOLD CL_UNLN CL_RED CL_GREEN CL_YELLOW CL_BLUE CL_MAG CL_CYAN CL_GREY CL_DARK
-    unset CL_BL_RED CL_BL_GREEN CL_BL_YELLOW CL_BL_BLUE CL_BL_MAG CL_BL_CYAN CL_BL_GREY CL_IT_DARK
-    no_color=true
-  fi
+  initColors
 
   if [[ -n "$version" ]] ; then
     about
@@ -987,6 +982,19 @@ doExit() {
 
 ################################################################################
 
+# Disable colors when requested or when stdout is not a terminal
+#
+# Code: No
+# Echo: No
+initColors() {
+  if [[ -n "$no_color" || -n "$NO_COLOR" ]] || [[ ! -c /dev/stdout && -z $FAKETTY ]] ; then
+    unset NORM BOLD ITLC UNLN RED GREEN YELLOW BLUE MAG CYAN GREY DARK
+    unset CL_NORM CL_BOLD CL_ITLC CL_UNLN CL_RED CL_GREEN CL_YELLOW CL_BLUE CL_MAG CL_CYAN CL_GREY CL_DARK
+    unset CL_BL_RED CL_BL_GREEN CL_BL_YELLOW CL_BL_BLUE CL_BL_MAG CL_BL_CYAN CL_BL_GREY CL_IT_DARK
+    no_color=true
+  fi
+}
+
 # Show message
 #
 # 1: Message (String)
@@ -998,7 +1006,7 @@ show() {
   if [[ -n "$2" && -z "$no_color" ]] ; then
     echo -e "\e[${2}m${1}\e[0m"
   else
-    echo -e "$*"
+    echo -e "$1"
   fi
 }
 
@@ -1120,6 +1128,7 @@ about() {
 # Code: No
 # Echo: No
 showOptWarn() {
+  initColors
   error "Unknown option ${CL_BL_RED}${1}${CL_NORM}"
   exit 1
 }
