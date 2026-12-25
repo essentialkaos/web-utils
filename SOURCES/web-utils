@@ -568,26 +568,30 @@ genHPKPHeader() {
     return 1
   fi
 
+  if [[ ! -r "$backup_file" ]] ; then
+    error "File ${CL_BL_RED}${backup_file}${CL_RED} is not readable"
+    return 1
+  fi
+
   local main_pin backup_pin
 
   main_pin=$(generateHPKHHash "$main_file")
 
-  if [[ -n "$backup_file" ]] ; then
-    backup_pin=$(generateHPKHHash "$backup_file")
+  if [[ -z "$main_pin" ]] ; then
+    error "Can't generate HPKP pin for ${CL_BL_RED}${main_file}${CL_RED}"
+    return 1
   fi
 
-  if [[ -z "$main_pin" ]] ; then
-    error "Can't generate HPKP for given request"
+  backup_pin=$(generateHPKHHash "$backup_file")
+
+  if [[ -z "$backup_pin" ]] ; then
+    error "Can't generate HPKP pin for ${CL_BL_RED}${backup_file}${CL_RED}"
     return 1
   fi
 
   show "\n${CL_BL_GREEN}HPKP Header successfully generated!${CL_GREEN} Add this header as part of your config file.${CL_NORM}"
 
-  if [[ -z "$backup_pin" ]] ; then
-    show "\nadd_header Public-Key-Pins 'pin-sha256=\"$main_pin\";max-age=86400';\n"
-  else
-    show "\nadd_header Public-Key-Pins 'pin-sha256=\"$main_pin\";pin-sha256=\"$backup_pin\";max-age=86400';\n"
-  fi
+  show "\nadd_header Public-Key-Pins 'pin-sha256=\"$main_pin\";pin-sha256=\"$backup_pin\";max-age=86400';\n"
 
   show "More info: https://developer.mozilla.org/en-US/docs/Web/Security/Public_Key_Pinning\n" $DARK
 
@@ -726,16 +730,30 @@ generateCRSInteractive() {
 # Echo: Hash (String)
 generateHPKHHash() {
   local file="$1"
+  local pub_key pin
 
-  if [[ "$file" == *.key ]] ; then
-    openssl rsa -in "$file" -outform der -pubout 2>/dev/null | openssl dgst -sha256 -binary | openssl enc -base64
-  elif [[ "$file" == *.csr ]] ; then
-    openssl req -in "$file" -pubkey -noout 2>/dev/null | openssl rsa -pubin -outform der 2>/dev/null | openssl dgst -sha256 -binary | openssl enc -base64
-  elif [[ "$file" == *.crt ]] ; then
-    openssl x509 -in "$file" -pubkey -noout 2>/dev/null | openssl rsa -pubin -outform der 2>/dev/null | openssl dgst -sha256 -binary | openssl enc -base64
-  else
-    echo ""
-  fi
+  case "$file" in
+    *.key)
+      pub_key=$(openssl pkey -in "$file" -pubout 2>/dev/null) || return 1
+      ;;
+    *.csr)
+      pub_key=$(openssl req -in "$file" -pubkey -noout 2>/dev/null) || return 1
+      ;;
+    *.crt)
+      pub_key=$(openssl x509 -in "$file" -pubkey -noout 2>/dev/null) || return 1
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+
+  pin=$( set -o pipefail
+    printf '%s\n' "$pub_key" | openssl pkey -pubin -outform der 2>/dev/null | openssl dgst -sha256 -binary | openssl enc -base64
+  ) || return 1
+
+  [[ -n "$pin" ]] || return 1
+
+  echo "$pin"
 }
 
 # Check if given file is chain
