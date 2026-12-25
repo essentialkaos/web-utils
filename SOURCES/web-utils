@@ -923,24 +923,26 @@ checkKeyLength() {
     return 0
   fi
 
-  if [[ -n "$ecc" && $size -lt $MIN_ECC_SIZE ]] ; then
-    error "ECC key size is too small ($size < $MIN_ECC_SIZE)"
+  if [[ ! "$size" =~ ^[1-9][0-9]*$ ]] ; then
+    error "Invalid key size: ${CL_BL_RED}${size}${CL_RED}"
     return 1
   fi
 
-  if [[ -n "$ecc" && $size -gt $MAX_ECC_SIZE ]] ; then
-    error "ECC key size is too big ($size > $MAX_ECC_SIZE)"
-    return 1
-  fi
+  if [[ -n "$ecc" ]] ; then
+    if [[ "$size" != "256" && "$size" != "384" ]] ; then
+      error "Unsupported ECC key size ($size); available sizes: 256, 384"
+      return 1
+    fi
+  else
+    if [[ $size -lt $MIN_RSA_SIZE ]] ; then
+      error "RSA key size is too small ($size < $MIN_RSA_SIZE)"
+      return 1
+    fi
 
-  if [[ -z "$ecc" && $size -lt $MIN_RSA_SIZE ]] ; then
-    error "RSA key size is too small ($size < $MIN_RSA_SIZE)"
-    return 1
-  fi
-
-  if [[ -z "$ecc" && $size -gt $MAX_RSA_SIZE ]] ; then
-    error "RSA key size is too big ($size > $MAX_RSA_SIZE)"
-    return 1
+    if [[ $size -gt $MAX_RSA_SIZE ]] ; then
+      error "RSA key size is too big ($size > $MAX_RSA_SIZE)"
+      return 1
+    fi
   fi
 
   return 0
@@ -1102,13 +1104,13 @@ usage() {
 
   if [[ -n "$DARK" ]] ; then
     show "  ${CL_GREEN}--ecc, -E${CL_NORM} ${CL_DARK}........${CL_NORM} Generate ECC certificate"
-    show "  ${CL_GREEN}--size, -S ${CL_GREY}size${CL_NORM} ${CL_DARK}..${CL_NORM} Key size ${CL_DARK}(ECC: $MIN_ECC_SIZE-$MAX_ECC_SIZE / RSA: $MIN_RSA_SIZE-$MAX_RSA_SIZE)${CL_NORM}"
+    show "  ${CL_GREEN}--size, -S ${CL_GREY}size${CL_NORM} ${CL_DARK}..${CL_NORM} Key size ${CL_DARK}(ECC: $MIN_ECC_SIZE, $MAX_ECC_SIZE / RSA: $MIN_RSA_SIZE-$MAX_RSA_SIZE)${CL_NORM}"
     show "  ${CL_GREEN}--no-color, -nc${CL_NORM} ${CL_DARK}..${CL_NORM} Disable colors in output"
     show "  ${CL_GREEN}--help, -h${CL_NORM} ${CL_DARK}.......${CL_NORM} Show this help message"
     show "  ${CL_GREEN}--version, -v${CL_NORM} ${CL_DARK}....${CL_NORM} Show information about version"
   else
     show "  --ecc, -E        Generate ECC certificate"
-    show "  --size, -s size  Key size (ECC: $MIN_ECC_SIZE-$MAX_ECC_SIZE / RSA: $MIN_RSA_SIZE-$MAX_RSA_SIZE)"
+    show "  --size, -s size  Key size (ECC: $MIN_ECC_SIZE, $MAX_ECC_SIZE / RSA: $MIN_RSA_SIZE-$MAX_RSA_SIZE)"
     show "  --no-color, -nc  Disable colors in output"
     show "  --help, -h       Show this help message"
     show "  --version, -v    Show information about version"
