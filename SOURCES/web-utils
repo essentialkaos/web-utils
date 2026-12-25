@@ -1106,8 +1106,8 @@ usage() {
     show "${CL_DARK}└ ${CL_YELLOW}hpkp-gen${CL_NORM} ${CL_GREY}crt backup${CL_NORM} ${CL_DARK}...............${CL_NORM} Generate HTTP public key pinning (HPKP) header from CRT file"
     show "${CL_DARK}┌ ${CL_YELLOW}ocsp-gen${CL_NORM} ${CL_GREY}server-cert${CL_NORM} ${CL_GREY}issuer-cert${CL_NORM} ${CL_DARK}..${CL_NORM} Generate OCSP stapling file from server certificate"
     show "${CL_DARK}└ ${CL_YELLOW}ocsp-gen${CL_NORM} ${CL_GREY}cert-chain${CL_NORM} ${CL_DARK}...............${CL_NORM} Generate OCSP stapling file from server certificate chain"
-    show "  ${CL_YELLOW}ocsp-check${CL_NORM} ${CL_GREY}domain${CL_NORM} ${CL_DARK}server-name${CL_NORM} ${CL_DARK}.....${CL_NORM} Check OCSP response status for some host"
-    show "  ${CL_YELLOW}0rtt-check${CL_NORM} ${CL_GREY}domain${CL_NORM} ${CL_DARK}server-name${CL_NORM} ${CL_DARK}.....${CL_NORM} Check 0-RTT support"
+    show "  ${CL_YELLOW}ocsp-check${CL_NORM} ${CL_GREY}domain${CL_NORM} ${CL_DARK}[server-name]${CL_NORM} ${CL_DARK}...${CL_NORM} Check OCSP response status for some host"
+    show "  ${CL_YELLOW}0rtt-check${CL_NORM} ${CL_GREY}domain${CL_NORM} ${CL_DARK}[server-name]${CL_NORM} ${CL_DARK}...${CL_NORM} Check 0-RTT support"
     show "  ${CL_YELLOW}htpasswd${CL_NORM} ${CL_GREY}user password${CL_NORM} ${CL_DARK}............${CL_NORM} Generate record with MD5 password hash for .htpasswd files"
   else
     show "┌ csr-gen domain                      Generate key and a certificate signing request"
@@ -1121,8 +1121,8 @@ usage() {
     show "└ hpkp-gen crt backup                 Generate HTTP public key pinning (HPKP) header from CRT file"
     show "┌ ocsp-gen server-cert issuer-cert    Generate OCSP stapling file from server certificate"
     show "└ ocsp-gen cert-chain                 Generate OCSP stapling file from server certificate chain"
-    show "  ocsp-check domain server-name       Check OCSP response status for some host"
-    show "  0rtt-check domain server-name       Check 0-RTT support"
+    show "  ocsp-check domain [server-name]     Check OCSP response status for some host"
+    show "  0rtt-check domain [server-name]     Check 0-RTT support"
     show "  htpasswd user password              Generate record with MD5 password hash for .htpasswd files"
   fi
 
@@ -1132,7 +1132,7 @@ usage() {
 
   if [[ -n "$DARK" ]] ; then
     show "  ${CL_GREEN}--ecc, -E${CL_NORM} ${CL_DARK}........${CL_NORM} Generate ECC certificate"
-    show "  ${CL_GREEN}--size, -S ${CL_GREY}size${CL_NORM} ${CL_DARK}..${CL_NORM} Key size ${CL_DARK}(ECC: $MIN_ECC_SIZE, $MAX_ECC_SIZE / RSA: $MIN_RSA_SIZE-$MAX_RSA_SIZE)${CL_NORM}"
+    show "  ${CL_GREEN}--size, -s ${CL_GREY}size${CL_NORM} ${CL_DARK}..${CL_NORM} Key size ${CL_DARK}(ECC: $MIN_ECC_SIZE, $MAX_ECC_SIZE / RSA: $MIN_RSA_SIZE-$MAX_RSA_SIZE)${CL_NORM}"
     show "  ${CL_GREEN}--no-color, -nc${CL_NORM} ${CL_DARK}..${CL_NORM} Disable colors in output"
     show "  ${CL_GREEN}--help, -h${CL_NORM} ${CL_DARK}.......${CL_NORM} Show this help message"
     show "  ${CL_GREEN}--version, -v${CL_NORM} ${CL_DARK}....${CL_NORM} Show information about version"
@@ -1153,10 +1153,10 @@ usage() {
   show "  web-utils hpkp-gen domain.com.csr domain.com.backup.key"
   show "  ${CL_IT_DARK}Generate HTTP public key pinning (HPKP) header with server and backup pins${CL_NORM}"
   show ""
-  show "  web-utils ocsp-gen sever.crt issuer.crt"
+  show "  web-utils ocsp-gen server.crt issuer.crt"
   show "  ${CL_IT_DARK}Generate OCSP stapling file using server and issuer certificates${CL_NORM}"
   show ""
-  show "  web-utils ocsp-gen sever-chain.crt"
+  show "  web-utils ocsp-gen server-chain.crt"
   show "  ${CL_IT_DARK}Generate OCSP stapling file using certificate chain${CL_NORM}"
   show ""
   show "  web-utils ocsp-check essentialkaos.com"
