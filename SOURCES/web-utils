@@ -102,6 +102,11 @@ main() {
 
   trap sigExitTrap SIGINT SIGQUIT SIGTERM
 
+  if ! isAppInstalled openssl ; then
+    error "OpenSSL is not installed"
+    doExit 1
+  fi
+
   local cmd="$1"
 
   shift 1
@@ -286,9 +291,22 @@ showCRT() {
   fi
 
   now=$(date +'%s')
-  valid_after_dt=$(date --date="$valid_after" +'%Y/%m/%d %H:%M')
-  valid_before_dt=$(date --date="$valid_before" +'%Y/%m/%d %H:%M')
-  valid_before_ts=$(date --date="$valid_before" +'%s')
+
+  if ! valid_after_dt=$(date --date="$valid_after" +'%Y/%m/%d %H:%M' 2>/dev/null) ; then
+    error "Error while parsing certificate dates"
+    return 1
+  fi
+
+  if ! valid_before_dt=$(date --date="$valid_before" +'%Y/%m/%d %H:%M' 2>/dev/null) ; then
+    error "Error while parsing certificate dates"
+    return 1
+  fi
+
+  if ! valid_before_ts=$(date --date="$valid_before" +'%s' 2>/dev/null) ; then
+    error "Error while parsing certificate dates"
+    return 1
+  fi
+
   valid_days=$(( (valid_before_ts - now) / 86400 ))
 
   if [[ $valid_days -ge 0 ]] ; then
@@ -912,6 +930,16 @@ escapeSed() {
 # Echo: Formatted name for file (String)
 getFileName() {
   echo "$1" | sed 's/\*\./wildcard-/g' | sed 's/\./_/g'
+}
+
+# Check if app is installed
+#
+# 1: App name (String)
+#
+# Code: Yes
+# Echo: No
+isAppInstalled() {
+  type -P "$1" &> /dev/null
 }
 
 # Check for key size
