@@ -364,7 +364,7 @@ genSelfSigned() {
 # Echo: No
 genCSRConfig() {
   local domain="$1"
-  local host tmp_file domain email country state city company section
+  local host tmp_file email country state city company section
 
   if [[ -z "$domain" ]] ; then
     usage
@@ -385,17 +385,26 @@ genCSRConfig() {
   read -r -e -p "Organization (company): " company
   read -r -e -p "Organizational Unit (section): " section
 
-  sed -i "s/%DOMAIN%/$domain/" "$tmp_file"
-  sed -i "s/%EMAIL%/$email/" "$tmp_file"
-  sed -i "s/%COUNTRY%/$country/" "$tmp_file"
-  sed -i "s/%STATE%/$state/" "$tmp_file"
-  sed -i "s/%CITY%/$city/" "$tmp_file"
-  sed -i "s/%COMPANY%/$company/" "$tmp_file"
-  sed -i "s/%SECTION%/$section/" "$tmp_file"
+  if ! sed -i \
+    -e "s/%DOMAIN%/$(escapeSed "$domain")/" \
+    -e "s/%EMAIL%/$(escapeSed "$email")/" \
+    -e "s/%COUNTRY%/$(escapeSed "$country")/" \
+    -e "s/%STATE%/$(escapeSed "$state")/" \
+    -e "s/%CITY%/$(escapeSed "$city")/" \
+    -e "s/%COMPANY%/$(escapeSed "$company")/" \
+    -e "s/%SECTION%/$(escapeSed "$section")/" \
+    "$tmp_file" ; then
+    error "Error while writing configuration file"
+    return 1
+  fi
 
   show ""
 
-  cat "$tmp_file" > "${host}.cnf"
+  if ! cat "$tmp_file" > "${host}.cnf" ; then
+    error "Can't write configuration file ${host}.cnf"
+    return 1
+  fi
+
   chmod 0600 "${host}.cnf"
 
   show "Configuration file created as ${host}.cnf" $GREEN
@@ -854,6 +863,16 @@ CN = \$DOMAIN
 emailAddress = \$EMAIL
 
 EOF
+}
+
+# Escape text for use as sed replacement
+#
+# 1: Text (String)
+#
+# Code: No
+# Echo: Yes (String)
+escapeSed() {
+  printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/\//\\\//g' -e 's/&/\\&/g'
 }
 
 # Formats host name
