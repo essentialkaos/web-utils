@@ -424,7 +424,7 @@ genOCSP() {
     return 0
   fi
 
-  local issuer_cert server_cert output
+  local issuer_cert server_cert output base
 
   if [[ ! -f "$1" ]] ; then
     error "File ${CL_BL_RED}${1}${CL_RED} does not exist"
@@ -434,11 +434,19 @@ genOCSP() {
   if isChain "$1" ; then
     server_cert=$(extractCertFromChain "$1" 1)
     issuer_cert=$(extractCertFromChain "$1" 2)
-    output=$(echo "$1" | sed 's/-chain//' | sed 's/.crt/.ocsp/')
+    base="${1%.*}"
+    base="${base%-chain}"
   else
     server_cert="$1"
     issuer_cert="$2"
-    output="${1/.crt/.ocsp}"
+    base="${1%.*}"
+  fi
+
+  output="${base}.ocsp"
+
+  if [[ "$output" == "$1" ]] ; then
+    error "Output file ${CL_BL_RED}${output}${CL_RED} matches input file"
+    return 1
   fi
 
   if [[ ! -f "$server_cert" ]] ; then
@@ -634,7 +642,12 @@ generateOCSPFile() {
 
   local url
 
-  url=$(openssl x509 -in "$server_cert" -text | grep "OCSP - URI:" | cut -d: -f2,3)
+  url=$(openssl x509 -in "$server_cert" -text | grep 'OCSP - URI:' | head -1 | cut -d: -f2- | sed 's/^ *//')
+
+  if [[ -z "$url" ]] ; then
+    error "Can't find OCSP URI in server certificate"
+    return 1
+  fi
 
   if ! openssl ocsp -noverify -no_nonce -respout "$output" -issuer "$issuer_cert" -cert "$server_cert" -url "$url" &> /dev/null ; then
     error "Error while OCSP stapling file generation"
