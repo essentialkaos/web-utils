@@ -54,7 +54,7 @@ CL_IT_DARK="\e[${ITLC};${DARK}m"
 ################################################################################
 
 # Pattern used for generating temporary files and directories (String)
-TMP_PATTERN="/tmp/_wu.XXXXXXXXX"
+TMP_PATTERN="${TMPDIR:-/tmp}/_wu.XXXXXXXXX"
 
 # Default RSA key length (Number)
 RSA_SIZE=2048
@@ -181,7 +181,7 @@ showCSR() {
   local key_algo key_size key_info
   local field
 
-  tmp_file=$(createTempFile)
+  tmp_file=$(createTempFile) || return 1
 
   if ! openssl req -noout -text -in "$csr" > "$tmp_file" ; then
     error "Error while reading CSR file"
@@ -263,7 +263,7 @@ showCRT() {
   local valid_before valid_after valid_after_dt valid_before_dt
   local now valid_before_ts valid_days
 
-  tmp_file=$(createTempFile)
+  tmp_file=$(createTempFile) || return 1
 
   if ! openssl x509 -text -noout -in "$crt" > "$tmp_file" ; then
     error "Error while reading CRT file"
@@ -371,7 +371,7 @@ genCSRConfig() {
   fi
 
   host=$(getFileName "$1")
-  tmp_file=$(createTempFile)
+  tmp_file=$(createTempFile) || return 1
 
   createOpenSSLConfigTemplate "$tmp_file"
 
@@ -482,7 +482,7 @@ checkOCSP() {
 
   local tmp_file
 
-  tmp_file=$(createTempFile)
+  tmp_file=$(createTempFile) || return 1
 
   openssl s_client -servername "$server_name" -connect "${domain}:443" -tlsextdebug -status < /dev/null &> "$tmp_file"
 
@@ -529,8 +529,8 @@ checkRTT() {
 
   local req_temp ses_temp status
 
-  req_temp=$(createTempFile)
-  ses_temp=$(createTempFile)
+  req_temp=$(createTempFile) || return 1
+  ses_temp=$(createTempFile) || return 1
 
   printf 'GET / HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n' "$server_name" > "$req_temp"
 
@@ -833,7 +833,7 @@ extractCertFromChain() {
     return
   fi
 
-  tmp_file=$(createTempFile)
+  tmp_file=$(createTempFile) || return 1
 
   sed -n "${cert_start},${cert_end}p" < "$chain" > "$tmp_file"
 
@@ -976,8 +976,16 @@ isProtocolSupported() {
 createTempFile() {
   local tmp_file
 
-  tmp_file=$(mktemp "$TMP_PATTERN")
-  chmod 0600 "$tmp_file"
+  if ! tmp_file=$(mktemp "$TMP_PATTERN") ; then
+    error "Can't create temporary file"
+    return 1
+  fi
+
+  if ! chmod 0600 "$tmp_file" ; then
+    rm -f "$tmp_file" &> /dev/null
+    error "Can't set permissions for temporary file"
+    return 1
+  fi
 
   echo "$tmp_file"
 }
@@ -999,7 +1007,7 @@ sigExitTrap() {
 doExit() {
   local ec="${1:-0}"
 
-  rm -f ${TMP_PATTERN//X/}*
+  rm -f "${TMP_PATTERN//X/}"*
 
   exit "$ec"
 }
