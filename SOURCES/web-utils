@@ -566,8 +566,14 @@ genHTPasswd() {
 
   local user="$1"
   local password="$2"
+  local hash
 
-  echo "$user:$(openssl passwd -apr1 "$password")"
+  if ! hash=$(openssl passwd -apr1 -- "$password") ; then
+    error "Error while password hash generation"
+    return 1
+  fi
+
+  printf '%s:%s\n' "$user" "$hash"
 }
 
 # Generate HPKP for some request
@@ -1157,7 +1163,11 @@ unset opt optn optm optv optt optk
 optv="$*" ; optt=()
 
 while [[ -n "$1" ]] ; do
-  if [[ "$1" =~ \  && -n "$optn" ]] ; then
+  if [[ "$1" == "--" ]] ; then
+    shift
+    optt+=("$@")
+    break
+  elif [[ "$1" =~ \  && -n "$optn" ]] ; then
     declare "$optn=$1"
 
     unset optn && shift && continue
