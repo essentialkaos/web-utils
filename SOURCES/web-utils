@@ -259,7 +259,7 @@ showCRT() {
   fi
 
   local tmp_file issuer subject alt_names
-  local sig_algo key_algo key_size
+  local sig_algo key_algo key_size key_info
   local valid_before valid_after valid_after_dt valid_before_dt
   local now valid_before_ts valid_days
 
@@ -270,8 +270,8 @@ showCRT() {
     return 1
   fi
 
-  subject=$(grep 'Subject:' "$tmp_file" | head -1 | sed 's/ = /=/g' | cut -f2 -d':' | sed 's/^ \+//' | sed 's/, / \/ /g' | sed 's/\w\w\?=//g')
-  issuer=$(grep 'Issuer:' "$tmp_file" | head -1 | sed 's/ = /=/g' | cut -f2 -d':' | sed 's/^ \+//' | sed 's/, / \/ /g' | sed 's/\w\w\?=//g')
+  subject=$(grep 'Subject:' "$tmp_file" | head -1 | sed 's/^ *Subject: //' | sed 's/ = /=/g' | sed 's/\(^\|, \)[A-Za-z][A-Za-z0-9_]*=/\1/g' | sed 's/, / \/ /g')
+  issuer=$(grep 'Issuer:' "$tmp_file" | head -1 | sed 's/^ *Issuer: //' | sed 's/ = /=/g' | sed 's/\(^\|, \)[A-Za-z][A-Za-z0-9_]*=/\1/g' | sed 's/, / \/ /g')
   alt_names=$(grep -A1 'Subject Alternative Name:' "$tmp_file" | tail -1 | sed 's/^ \+//' | sed 's/DNS://g' | tr -d ',')
   valid_after=$(grep 'Not Before:' "$tmp_file" | cut -f2-99 -d':' | sed 's/^ \+//')
   valid_before=$(grep 'Not After :' "$tmp_file" | cut -f2-99 -d':' | sed 's/^ \+//')
