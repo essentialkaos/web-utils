@@ -327,6 +327,10 @@ genSelfSigned() {
     return 0
   fi
 
+  if ! checkKeyLength ; then
+    return 1
+  fi
+
   local file_name subject
 
   file_name=$(getFileName "$domain")
