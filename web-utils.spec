@@ -2,7 +2,7 @@
 
 Summary:    Helpers for working with web server
 Name:       web-utils
-Version:    2.4.0
+Version:    2.5.0
 Release:    0%{?dist}
 Group:      Applications/System
 License:    Apache License, Version 2.0
@@ -50,6 +50,26 @@ rm -rf %{buildroot}
 ################################################################################
 
 %changelog
+* Fri Dec 25 2026 Anton Novojilov <andy@essentialkaos.com> - 2.5.0-0
+- Added support for '--' to stop options parsing
+- Added OpenSSL availability check
+- Improved certificate dates validation in 'crt-info'
+- Improved key size validation for 'self-signed' command
+- Improved ECC key size validation
+- Improved CSR config generation
+- Improved OCSP stapling file generation
+- Improved OCSP check to use default TLS version
+- Improved 0-RTT check
+- Improved temporary files handling
+- Improved 'htpasswd' hash generation
+- Improved support of multi-letter RDN keys in 'crt-info'
+- Improved usage info
+- Fixed HPKP generation for ECC keys
+- Fixed OCSP generation from server and issuer certificate files
+- Fixed bug with extracting CSR info
+- Fixed color leak when colors are disabled
+- Code refactoring
+
 * Fri Apr 25 2025 Anton Novojilov <andy@essentialkaos.com> - 2.4.0-0
 - Added command 'self-signed' for generating self-signed certificates
 - Code refactoring

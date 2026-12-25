@@ -13,7 +13,7 @@ fi
 APP="WEB Utils"
 
 # Utility version
-VER="2.4.0"
+VER="2.5.0"
 
 ################################################################################
 
@@ -54,7 +54,7 @@ CL_IT_DARK="\e[${ITLC};${DARK}m"
 ################################################################################
 
 # Pattern used for generating temporary files and directories (String)
-TMP_PATTERN="/tmp/_wu.XXXXXXXXX"
+TMP_PATTERN="${TMPDIR:-/tmp}/_wu.XXXXXXXXX"
 
 # Default RSA key length (Number)
 RSA_SIZE=2048
@@ -81,19 +81,14 @@ SHORT_OPTS="E:!ecc s:size h:!help v:!version nc:!no_color"
 
 ################################################################################
 
-# Main functions
+# Main function
 #
 # *: All arguments passed to script
 #
 # Code: No
 # Echo: No
 main() {
-  if [[ -n "$no_color" || -n "$NO_COLOR" ]] || [[ ! -c /dev/stdout && -z $FAKETTY ]] ; then
-    unset NORM BOLD CL_ITLC UNLN RED GREEN YELLOW BLUE MAG CYAN GREY DARK
-    unset CL_NORM CL_BOLD CL_UNLN CL_RED CL_GREEN CL_YELLOW CL_BLUE CL_MAG CL_CYAN CL_GREY CL_DARK
-    unset CL_BL_RED CL_BL_GREEN CL_BL_YELLOW CL_BL_BLUE CL_BL_MAG CL_BL_CYAN CL_BL_GREY CL_IT_DARK
-    no_color=true
-  fi
+  initColors
 
   if [[ -n "$version" ]] ; then
     about
@@ -106,6 +101,11 @@ main() {
   fi
 
   trap sigExitTrap SIGINT SIGQUIT SIGTERM
+
+  if ! isAppInstalled openssl ; then
+    error "OpenSSL is not installed"
+    doExit 1
+  fi
 
   local cmd="$1"
 
@@ -133,7 +133,7 @@ main() {
 #
 # 1: Domain or config file (String)
 #
-# Code: No
+# Code: Yes
 # Echo: No
 genCSR() {
   local domainOrCfg="$1"
@@ -183,9 +183,10 @@ showCSR() {
   fi
 
   local tmp_file subject country state city company section domain email
-  local algorithm key_size key_info
+  local key_algo key_size key_info
+  local field
 
-  tmp_file=$(createTempFile)
+  tmp_file=$(createTempFile) || return 1
 
   if ! openssl req -noout -text -in "$csr" > "$tmp_file" ; then
     error "Error while reading CSR file"
@@ -193,13 +194,23 @@ showCSR() {
   fi
 
   subject=$(grep 'Subject:' "$tmp_file" | sed 's/^ *Subject: //' | sed 's/ = /=/g' | sed 's/, /,/g' | tr '/' ',')
-  country=$(echo "$subject" | cut -f1 -d',' | cut -f2 -d'=')
-  state=$(echo "$subject" | cut -f2 -d',' | cut -f2 -d'=')
-  city=$(echo "$subject" | cut -f3 -d',' | cut -f2 -d'=')
-  company=$(echo "$subject" | cut -f4 -d',' | cut -f2 -d'=')
-  section=$(echo "$subject" | cut -f5 -d',' | cut -f2 -d'=')
-  domain=$(echo "$subject" | cut -f6 -d',' | cut -f2 -d'=')
-  email=$(echo "$subject" | cut -f7 -d',' | cut -f2 -d'=')
+
+  local -a subject_fields
+
+  IFS=',' read -ra subject_fields <<< "$subject"
+
+  for field in "${subject_fields[@]}" ; do
+    case "$field" in
+      C=*)            country="${field#*=}" ;;
+      ST=*)           state="${field#*=}" ;;
+      L=*)            city="${field#*=}" ;;
+      O=*)            company="${field#*=}" ;;
+      OU=*)           section="${field#*=}" ;;
+      CN=*)           domain="${field#*=}" ;;
+      emailAddress=*) email="${field#*=}" ;;
+    esac
+  done
+
   key_algo=$(grep 'Public Key Algorithm:' "$tmp_file" | cut -f2 -d':' | tr -d ' ')
   key_size=$(grep 'Public-Key:' "$tmp_file" | cut -f2 -d':')
 
@@ -253,19 +264,19 @@ showCRT() {
   fi
 
   local tmp_file issuer subject alt_names
-  local sig_algo key_algo key_size
+  local sig_algo key_algo key_size key_info
   local valid_before valid_after valid_after_dt valid_before_dt
   local now valid_before_ts valid_days
 
-  tmp_file=$(createTempFile)
+  tmp_file=$(createTempFile) || return 1
 
   if ! openssl x509 -text -noout -in "$crt" > "$tmp_file" ; then
     error "Error while reading CRT file"
     return 1
   fi
 
-  subject=$(grep 'Subject:' "$tmp_file" | head -1 | sed 's/ = /=/g' | cut -f2 -d':' | sed 's/^ \+//' | sed 's/, / \/ /g' | sed 's/\w\w\?=//g')
-  issuer=$(grep 'Issuer:' "$tmp_file" | head -1 | sed 's/ = /=/g' | cut -f2 -d':' | sed 's/^ \+//' | sed 's/, / \/ /g' | sed 's/\w\w\?=//g')
+  subject=$(grep 'Subject:' "$tmp_file" | head -1 | sed 's/^ *Subject: //' | sed 's/ = /=/g' | sed 's/\(^\|, \)[A-Za-z][A-Za-z0-9_]*=/\1/g' | sed 's/, / \/ /g')
+  issuer=$(grep 'Issuer:' "$tmp_file" | head -1 | sed 's/^ *Issuer: //' | sed 's/ = /=/g' | sed 's/\(^\|, \)[A-Za-z][A-Za-z0-9_]*=/\1/g' | sed 's/, / \/ /g')
   alt_names=$(grep -A1 'Subject Alternative Name:' "$tmp_file" | tail -1 | sed 's/^ \+//' | sed 's/DNS://g' | tr -d ',')
   valid_after=$(grep 'Not Before:' "$tmp_file" | cut -f2-99 -d':' | sed 's/^ \+//')
   valid_before=$(grep 'Not After :' "$tmp_file" | cut -f2-99 -d':' | sed 's/^ \+//')
@@ -280,9 +291,22 @@ showCRT() {
   fi
 
   now=$(date +'%s')
-  valid_after_dt=$(date --date="$valid_after" +'%Y/%m/%d %H:%M')
-  valid_before_dt=$(date --date="$valid_before" +'%Y/%m/%d %H:%M')
-  valid_before_ts=$(date --date="$valid_before" +'%s')
+
+  if ! valid_after_dt=$(date --date="$valid_after" +'%Y/%m/%d %H:%M' 2>/dev/null) ; then
+    error "Error while parsing certificate dates"
+    return 1
+  fi
+
+  if ! valid_before_dt=$(date --date="$valid_before" +'%Y/%m/%d %H:%M' 2>/dev/null) ; then
+    error "Error while parsing certificate dates"
+    return 1
+  fi
+
+  if ! valid_before_ts=$(date --date="$valid_before" +'%s' 2>/dev/null) ; then
+    error "Error while parsing certificate dates"
+    return 1
+  fi
+
   valid_days=$(( (valid_before_ts - now) / 86400 ))
 
   if [[ $valid_days -ge 0 ]] ; then
@@ -304,9 +328,9 @@ showCRT() {
 
 # Generate self-signed certificate
 #
-# 1: Variable Description (Type)
+# 1: Domain (String)
 #
-# Code: No
+# Code: Yes
 # Echo: No
 genSelfSigned() {
   local domain="$1"
@@ -316,6 +340,10 @@ genSelfSigned() {
     return 0
   fi
 
+  if ! checkKeyLength ; then
+    return 1
+  fi
+
   local file_name subject
 
   file_name=$(getFileName "$domain")
@@ -323,17 +351,17 @@ genSelfSigned() {
 
   if [[ -z "$ecc" ]] ; then
     if ! openssl req -x509 -newkey "rsa:${size:-$RSA_SIZE}" -keyout "$file_name.key" -out "$file_name.crt" -sha256 -days 21 -nodes -subj "$subject" &> /dev/null ; then
-      error "Error while certificate generation"
+      error "Error while generating certificate"
       return 1
     fi
   else
     if ! openssl ecparam -name "$(getECCCurveName)" -genkey -out "${file_name}.key" &> /dev/null ; then
-      error "Error while key generation"
+      error "Error while generating key"
       return 1
     fi
 
     if ! openssl req -x509 -key "${file_name}.key" -out "${file_name}.crt" -days 21 -subj "$subject" &> /dev/null ; then
-      error "Error while certificate generation"
+      error "Error while generating certificate"
       return 1
     fi
   fi
@@ -353,7 +381,7 @@ genSelfSigned() {
 # Echo: No
 genCSRConfig() {
   local domain="$1"
-  local host tmp_file domain email country state city company section
+  local host tmp_file email country state city company section
 
   if [[ -z "$domain" ]] ; then
     usage
@@ -361,7 +389,7 @@ genCSRConfig() {
   fi
 
   host=$(getFileName "$1")
-  tmp_file=$(createTempFile)
+  tmp_file=$(createTempFile) || return 1
 
   createOpenSSLConfigTemplate "$tmp_file"
 
@@ -374,17 +402,26 @@ genCSRConfig() {
   read -r -e -p "Organization (company): " company
   read -r -e -p "Organizational Unit (section): " section
 
-  sed -i "s/%DOMAIN%/$domain/" "$tmp_file"
-  sed -i "s/%EMAIL%/$email/" "$tmp_file"
-  sed -i "s/%COUNTRY%/$country/" "$tmp_file"
-  sed -i "s/%STATE%/$state/" "$tmp_file"
-  sed -i "s/%CITY%/$city/" "$tmp_file"
-  sed -i "s/%COMPANY%/$company/" "$tmp_file"
-  sed -i "s/%SECTION%/$section/" "$tmp_file"
+  if ! sed -i \
+    -e "s/%DOMAIN%/$(escapeSed "$domain")/" \
+    -e "s/%EMAIL%/$(escapeSed "$email")/" \
+    -e "s/%COUNTRY%/$(escapeSed "$country")/" \
+    -e "s/%STATE%/$(escapeSed "$state")/" \
+    -e "s/%CITY%/$(escapeSed "$city")/" \
+    -e "s/%COMPANY%/$(escapeSed "$company")/" \
+    -e "s/%SECTION%/$(escapeSed "$section")/" \
+    "$tmp_file" ; then
+    error "Error while writing configuration file"
+    return 1
+  fi
 
   show ""
 
-  cat "$tmp_file" > "${host}.cnf"
+  if ! cat "$tmp_file" > "${host}.cnf" ; then
+    error "Can't write configuration file ${host}.cnf"
+    return 1
+  fi
+
   chmod 0600 "${host}.cnf"
 
   show "Configuration file created as ${host}.cnf" $GREEN
@@ -397,7 +434,7 @@ genCSRConfig() {
 # 1: Server cert or cert chain file (String)
 # 2: Issuer cert (String) [Optional]
 #
-# Code: No
+# Code: Yes
 # Echo: No
 genOCSP() {
   if [[ $# -eq 0 ]] ; then
@@ -405,7 +442,7 @@ genOCSP() {
     return 0
   fi
 
-  local issuer_cert server_cert output
+  local issuer_cert server_cert output base
 
   if [[ ! -f "$1" ]] ; then
     error "File ${CL_BL_RED}${1}${CL_RED} does not exist"
@@ -415,20 +452,28 @@ genOCSP() {
   if isChain "$1" ; then
     server_cert=$(extractCertFromChain "$1" 1)
     issuer_cert=$(extractCertFromChain "$1" 2)
-    output=$(echo "$1" | sed 's/-chain//' | sed 's/.crt/.ocsp/')
+    base="${1%.*}"
+    base="${base%-chain}"
   else
     server_cert="$1"
     issuer_cert="$2"
-    output="${1/.crt/.ocsp}"
+    base="${1%.*}"
+  fi
+
+  output="${base}.ocsp"
+
+  if [[ "$output" == "$1" ]] ; then
+    error "Output file ${CL_BL_RED}${output}${CL_RED} matches input file"
+    return 1
   fi
 
   if [[ ! -f "$server_cert" ]] ; then
-    error "Server certificate file ${CL_BL_RED}${server_cert}${CL_RED} is not exist"
+    error "Server certificate file ${CL_BL_RED}${server_cert}${CL_RED} does not exist"
     return 1
   fi
 
   if [[ ! -f "$issuer_cert" ]] ; then
-    error "Issuer certificate file ${CL_BL_RED}${issuer_cert}${CL_RED} is not exist"
+    error "Issuer certificate file ${CL_BL_RED}${issuer_cert}${CL_RED} does not exist"
     return 1
   fi
 
@@ -442,7 +487,7 @@ genOCSP() {
 # 1: Host (String)
 # 2: Server name (String) [Optional]
 #
-# Code: No
+# Code: Yes
 # Echo: No
 checkOCSP() {
   if [[ $# -eq 0 ]] ; then
@@ -455,9 +500,15 @@ checkOCSP() {
 
   local tmp_file
 
-  tmp_file=$(createTempFile)
+  tmp_file=$(createTempFile) || return 1
 
-  openssl s_client -servername "$server_name" -connect "$domain:443" -tls1 -tlsextdebug -status 2>&1 < /dev/null &> "$tmp_file"
+  openssl s_client -servername "$server_name" -connect "${domain}:443" -tlsextdebug -status < /dev/null &> "$tmp_file"
+
+  if ! grep -q 'CONNECTED(' "$tmp_file" ; then
+    rm -f "$tmp_file" &> /dev/null
+    error "Unable to connect to ${CL_BL_RED}${domain}:443${CL_RED}"
+    return 1
+  fi
 
   if ! grep -q 'OCSP Response Status: successful' "$tmp_file" ; then
     rm -f "$tmp_file" &> /dev/null
@@ -473,7 +524,7 @@ checkOCSP() {
   return 0
 }
 
-# Checks 0-RTT support
+# Check 0-RTT support
 #
 # 1: Domain (String)
 # 2: Server name (String) [Optional]
@@ -494,26 +545,31 @@ checkRTT() {
   local domain="$1"
   local server_name="${2:-$domain}"
 
-  local req_temp ses_temp
+  local req_temp ses_temp status
 
-  req_temp=$(createTempFile)
-  ses_temp=$(createTempFile)
+  req_temp=$(createTempFile) || return 1
+  ses_temp=$(createTempFile) || return 1
 
-  echo -e "GET / HTTP/1.1\r\nHost: ${server_name}\r\nConnection: close\r\n\r\n" > "$req_temp"
+  printf 'GET / HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n' "$server_name" > "$req_temp"
 
-  openssl s_client -servername "$server_name" -connect "${domain}:443" -tls1_3 -sess_out "$ses_temp" -ign_eof < "$req_temp" &> /dev/null
+  if ! openssl s_client -servername "$server_name" -connect "${domain}:443" -tls1_3 -sess_out "$ses_temp" -ign_eof < "$req_temp" &> /dev/null ; then
+    rm -f "$req_temp" "$ses_temp" &> /dev/null
+    error "Unable to establish TLS 1.3 connection to ${CL_BL_RED}${domain}:443${CL_RED}"
+    return 1
+  fi
 
   sleep 0.1
 
   status=$(openssl s_client -servername "$server_name" -connect "${domain}:443" -tls1_3 -sess_in "$ses_temp" -early_data "$req_temp" <<< "Q" 2>&1 | grep 'Early data was ')
 
+  rm -f "$req_temp" "$ses_temp" &> /dev/null
+
   if [[ "$status" == "Early data was accepted" ]] ; then
     show "0-RTT Status: ${CL_GREEN}$status${CL_NORM}"
   else
     show "0-RTT Status: ${CL_RED}${status:-Not supported}${CL_NORM}"
+    return 1
   fi
-
-  rm -f "$req_temp" "$ses_temp" &> /dev/null
 
   return 0
 }
@@ -523,23 +579,30 @@ checkRTT() {
 # 1: User name (String)
 # 2: Password (String)
 #
-# Code: No
+# Code: Yes
 # Echo: No
 genHTPasswd() {
   if [[ $# -ne 2 ]] ; then
     usage
-    return 1
+    return 0
   fi
 
   local user="$1"
   local password="$2"
+  local hash
 
-  echo "$user:$(openssl passwd -apr1 "$password")"
+  if ! hash=$(openssl passwd -apr1 -- "$password") ; then
+    error "Error while generating password hash"
+    return 1
+  fi
+
+  printf '%s:%s\n' "$user" "$hash"
 }
 
-# Generate HPKP for some request
+# Generate HPKP header for given files
 #
-# 1: Path to csr file (String)
+# 1: Path to main key/CSR/CRT file (String)
+# 2: Path to backup key/CSR/CRT file (String)
 #
 # Code: Yes
 # Echo: No
@@ -557,26 +620,30 @@ genHPKPHeader() {
     return 1
   fi
 
-  local main_pin backup_pin
-
-  main_pin=$(generateHPKHHash "$main_file")
-
-  if [[ -n "$backup_file" ]] ; then
-    backup_pin=$(generateHPKHHash "$backup_file")
+  if [[ ! -r "$backup_file" ]] ; then
+    error "File ${CL_BL_RED}${backup_file}${CL_RED} is not readable"
+    return 1
   fi
 
+  local main_pin backup_pin
+
+  main_pin=$(generateHPKPHash "$main_file")
+
   if [[ -z "$main_pin" ]] ; then
-    error "Can't generate HPKP for given request"
+    error "Can't generate HPKP pin for ${CL_BL_RED}${main_file}${CL_RED}"
+    return 1
+  fi
+
+  backup_pin=$(generateHPKPHash "$backup_file")
+
+  if [[ -z "$backup_pin" ]] ; then
+    error "Can't generate HPKP pin for ${CL_BL_RED}${backup_file}${CL_RED}"
     return 1
   fi
 
   show "\n${CL_BL_GREEN}HPKP Header successfully generated!${CL_GREEN} Add this header as part of your config file.${CL_NORM}"
 
-  if [[ -z "$backup_pin" ]] ; then
-    show "\nadd_header Public-Key-Pins 'pin-sha256=\"$main_pin\";max-age=86400';\n"
-  else
-    show "\nadd_header Public-Key-Pins 'pin-sha256=\"$main_pin\";pin-sha256=\"$backup_pin\";max-age=86400';\n"
-  fi
+  show "\nadd_header Public-Key-Pins 'pin-sha256=\"$main_pin\";pin-sha256=\"$backup_pin\";max-age=86400';\n"
 
   show "More info: https://developer.mozilla.org/en-US/docs/Web/Security/Public_Key_Pinning\n" $DARK
 
@@ -605,10 +672,15 @@ generateOCSPFile() {
 
   local url
 
-  url=$(openssl x509 -in "$server_cert" -text | grep "OCSP - URI:" | cut -d: -f2,3)
+  url=$(openssl x509 -in "$server_cert" -text | grep 'OCSP - URI:' | head -1 | cut -d: -f2- | sed 's/^ *//')
+
+  if [[ -z "$url" ]] ; then
+    error "Can't find OCSP URI in server certificate"
+    return 1
+  fi
 
   if ! openssl ocsp -noverify -no_nonce -respout "$output" -issuer "$issuer_cert" -cert "$server_cert" -url "$url" &> /dev/null ; then
-    error "Error while OCSP stapling file generation"
+    error "Error while generating OCSP stapling file"
     return 1
   fi
 
@@ -644,17 +716,17 @@ generateCRSFromConfig() {
 
   if [[ -z "$ecc" ]] ; then
     if ! openssl req -new -config "$config" -newkey "rsa:${size:-$RSA_SIZE}" -nodes -sha256 -keyout "${file_name}.key" -out "${file_name}.csr" &> /dev/null ; then
-      error "Error while CSR file generation"
+      error "Error while generating CSR file"
       return 1
     fi
   else
     if ! openssl ecparam -name "$(getECCCurveName)" -genkey -out "${file_name}.key" &> /dev/null ; then
-      error "Error while key generation for CSR file"
+      error "Error while generating key for CSR file"
       return 1
     fi
 
     if ! openssl req -new -config "$config" -key "${file_name}.key" -out "${file_name}.csr" &> /dev/null ; then
-      error "Error while CSR file generation"
+      error "Error while generating CSR file"
       return 1
     fi
   fi
@@ -684,17 +756,17 @@ generateCRSInteractive() {
 
   if [[ -z "$ecc" ]] ; then
     if ! openssl req -new -newkey "rsa:${size:-$RSA_SIZE}" -nodes -sha256 -keyout "${file_name}.key" -out "${file_name}.csr" ; then
-      error "Error while CSR file generation"
+      error "Error while generating CSR file"
       return 1
     fi
   else
     if ! openssl ecparam -name "$(getECCCurveName)" -genkey -out "${file_name}.key" ; then
-      error "Error while key generation for CSR file"
+      error "Error while generating key for CSR file"
       return 1
     fi
 
     if ! openssl req -new -key "${file_name}.key" -out "${file_name}.csr" ; then
-      error "Error while CSR file generation"
+      error "Error while generating CSR file"
       return 1
     fi
   fi
@@ -709,22 +781,36 @@ generateCRSInteractive() {
 
 # Generate HPKP hash from given file
 #
-# 1: Key / CRT / CSR file
+# 1: Key / CRT / CSR file (String)
 #
-# Code: No
+# Code: Yes
 # Echo: Hash (String)
-generateHPKHHash() {
+generateHPKPHash() {
   local file="$1"
+  local pub_key pin
 
-  if [[ "$file" == *.key ]] ; then
-    openssl rsa -in "$file" -outform der -pubout 2>/dev/null | openssl dgst -sha256 -binary | openssl enc -base64
-  elif [[ "$file" == *.csr ]] ; then
-    openssl req -in "$file" -pubkey -noout 2>/dev/null | openssl rsa -pubin -outform der 2>/dev/null | openssl dgst -sha256 -binary | openssl enc -base64
-  elif [[ "$file" == *.crt ]] ; then
-    openssl x509 -in "$file" -pubkey -noout 2>/dev/null | openssl rsa -pubin -outform der 2>/dev/null | openssl dgst -sha256 -binary | openssl enc -base64
-  else
-    echo ""
-  fi
+  case "$file" in
+    *.key)
+      pub_key=$(openssl pkey -in "$file" -pubout 2>/dev/null) || return 1
+      ;;
+    *.csr)
+      pub_key=$(openssl req -in "$file" -pubkey -noout 2>/dev/null) || return 1
+      ;;
+    *.crt)
+      pub_key=$(openssl x509 -in "$file" -pubkey -noout 2>/dev/null) || return 1
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+
+  pin=$( set -o pipefail
+    printf '%s\n' "$pub_key" | openssl pkey -pubin -outform der 2>/dev/null | openssl dgst -sha256 -binary | openssl enc -base64
+  ) || return 1
+
+  [[ -n "$pin" ]] || return 1
+
+  echo "$pin"
 }
 
 # Check if given file is chain
@@ -735,16 +821,15 @@ generateHPKHHash() {
 # Echo: No
 isChain() {
   local file="$1"
+  local count
 
-  if [[ ! -f $file ]] ; then
+  if [[ ! -f "$file" ]] ; then
     return 1
   fi
 
-  if ! grep -q "BEGIN CERTIFICATE" "$file" ; then
-    return 1
-  fi
+  count=$(grep -c -- '-----BEGIN CERTIFICATE-----' "$file")
 
-  return 0
+  [[ "$count" -gt 1 ]]
 }
 
 # Extract certificate from chain to file
@@ -752,7 +837,7 @@ isChain() {
 # 1: Path to chain file (String)
 # 2: Number of certificate in chain (Number)
 #
-# Code: No
+# Code: Yes
 # Echo: Path to temporary file with certificate (String)
 extractCertFromChain() {
   local chain cert_num cert_start cert_end tmp_file
@@ -767,7 +852,7 @@ extractCertFromChain() {
     return
   fi
 
-  tmp_file=$(createTempFile)
+  tmp_file=$(createTempFile) || return 1
 
   sed -n "${cert_start},${cert_end}p" < "$chain" > "$tmp_file"
 
@@ -828,6 +913,16 @@ emailAddress = \$EMAIL
 EOF
 }
 
+# Escape text for use as sed replacement
+#
+# 1: Text (String)
+#
+# Code: No
+# Echo: Yes (String)
+escapeSed() {
+  printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/\//\\\//g' -e 's/&/\\&/g'
+}
+
 # Formats host name
 #
 # 1: Domain name (String)
@@ -836,6 +931,16 @@ EOF
 # Echo: Formatted name for file (String)
 getFileName() {
   echo "$1" | sed 's/\*\./wildcard-/g' | sed 's/\./_/g'
+}
+
+# Check if app is installed
+#
+# 1: App name (String)
+#
+# Code: Yes
+# Echo: No
+isAppInstalled() {
+  type -P "$1" &> /dev/null
 }
 
 # Check for key size
@@ -847,24 +952,26 @@ checkKeyLength() {
     return 0
   fi
 
-  if [[ -n "$ecc" && $size -lt $MIN_ECC_SIZE ]] ; then
-    error "ECC key size is too small ($size < $MIN_ECC_SIZE)"
+  if [[ ! "$size" =~ ^[1-9][0-9]*$ ]] ; then
+    error "Invalid key size: ${CL_BL_RED}${size}${CL_RED}"
     return 1
   fi
 
-  if [[ -n "$ecc" && $size -gt $MAX_ECC_SIZE ]] ; then
-    error "ECC key size is too big ($size > $MAX_ECC_SIZE)"
-    return 1
-  fi
+  if [[ -n "$ecc" ]] ; then
+    if [[ "$size" != "256" && "$size" != "384" ]] ; then
+      error "Unsupported ECC key size ($size); available sizes: 256, 384"
+      return 1
+    fi
+  else
+    if [[ $size -lt $MIN_RSA_SIZE ]] ; then
+      error "RSA key size is too small ($size < $MIN_RSA_SIZE)"
+      return 1
+    fi
 
-  if [[ -z "$ecc" && $size -lt $MIN_RSA_SIZE ]] ; then
-    error "RSA key size is too small ($size < $MIN_RSA_SIZE)"
-    return 1
-  fi
-
-  if [[ -z "$ecc" && $size -gt $MAX_RSA_SIZE ]] ; then
-    error "RSA key size is too big ($size > $MAX_RSA_SIZE)"
-    return 1
+    if [[ $size -gt $MAX_RSA_SIZE ]] ; then
+      error "RSA key size is too big ($size > $MAX_RSA_SIZE)"
+      return 1
+    fi
   fi
 
   return 0
@@ -895,13 +1002,21 @@ isProtocolSupported() {
 
 # Create temporary file
 #
-# Code: No
-# Echo: Yes
+# Code: Yes
+# Echo: Yes (String)
 createTempFile() {
   local tmp_file
 
-  tmp_file=$(mktemp "$TMP_PATTERN")
-  chmod 0600 "$tmp_file"
+  if ! tmp_file=$(mktemp "$TMP_PATTERN") ; then
+    error "Can't create temporary file"
+    return 1
+  fi
+
+  if ! chmod 0600 "$tmp_file" ; then
+    rm -f "$tmp_file" &> /dev/null
+    error "Can't set permissions for temporary file"
+    return 1
+  fi
 
   echo "$tmp_file"
 }
@@ -923,12 +1038,25 @@ sigExitTrap() {
 doExit() {
   local ec="${1:-0}"
 
-  rm -f ${TMP_PATTERN//X/}*
+  rm -f "${TMP_PATTERN//X/}"*
 
   exit "$ec"
 }
 
 ################################################################################
+
+# Disable colors when requested or when stdout is not a terminal
+#
+# Code: No
+# Echo: No
+initColors() {
+  if [[ -n "$no_color" || -n "$NO_COLOR" ]] || [[ ! -c /dev/stdout && -z $FAKETTY ]] ; then
+    unset NORM BOLD ITLC UNLN RED GREEN YELLOW BLUE MAG CYAN GREY DARK
+    unset CL_NORM CL_BOLD CL_ITLC CL_UNLN CL_RED CL_GREEN CL_YELLOW CL_BLUE CL_MAG CL_CYAN CL_GREY CL_DARK
+    unset CL_BL_RED CL_BL_GREEN CL_BL_YELLOW CL_BL_BLUE CL_BL_MAG CL_BL_CYAN CL_BL_GREY CL_IT_DARK
+    no_color=true
+  fi
+}
 
 # Show message
 #
@@ -941,7 +1069,7 @@ show() {
   if [[ -n "$2" && -z "$no_color" ]] ; then
     echo -e "\e[${2}m${1}\e[0m"
   else
-    echo -e "$*"
+    echo -e "$1"
   fi
 }
 
@@ -979,8 +1107,8 @@ usage() {
     show "${CL_DARK}└ ${CL_YELLOW}hpkp-gen${CL_NORM} ${CL_GREY}crt backup${CL_NORM} ${CL_DARK}...............${CL_NORM} Generate HTTP public key pinning (HPKP) header from CRT file"
     show "${CL_DARK}┌ ${CL_YELLOW}ocsp-gen${CL_NORM} ${CL_GREY}server-cert${CL_NORM} ${CL_GREY}issuer-cert${CL_NORM} ${CL_DARK}..${CL_NORM} Generate OCSP stapling file from server certificate"
     show "${CL_DARK}└ ${CL_YELLOW}ocsp-gen${CL_NORM} ${CL_GREY}cert-chain${CL_NORM} ${CL_DARK}...............${CL_NORM} Generate OCSP stapling file from server certificate chain"
-    show "  ${CL_YELLOW}ocsp-check${CL_NORM} ${CL_GREY}domain${CL_NORM} ${CL_DARK}server-name${CL_NORM} ${CL_DARK}.....${CL_NORM} Check OCSP response status for some host"
-    show "  ${CL_YELLOW}0rtt-check${CL_NORM} ${CL_GREY}domain${CL_NORM} ${CL_DARK}server-name${CL_NORM} ${CL_DARK}.....${CL_NORM} Check 0-RTT support"
+    show "  ${CL_YELLOW}ocsp-check${CL_NORM} ${CL_GREY}domain${CL_NORM} ${CL_DARK}[server-name]${CL_NORM} ${CL_DARK}...${CL_NORM} Check OCSP response status for some host"
+    show "  ${CL_YELLOW}0rtt-check${CL_NORM} ${CL_GREY}domain${CL_NORM} ${CL_DARK}[server-name]${CL_NORM} ${CL_DARK}...${CL_NORM} Check 0-RTT support"
     show "  ${CL_YELLOW}htpasswd${CL_NORM} ${CL_GREY}user password${CL_NORM} ${CL_DARK}............${CL_NORM} Generate record with MD5 password hash for .htpasswd files"
   else
     show "┌ csr-gen domain                      Generate key and a certificate signing request"
@@ -994,8 +1122,8 @@ usage() {
     show "└ hpkp-gen crt backup                 Generate HTTP public key pinning (HPKP) header from CRT file"
     show "┌ ocsp-gen server-cert issuer-cert    Generate OCSP stapling file from server certificate"
     show "└ ocsp-gen cert-chain                 Generate OCSP stapling file from server certificate chain"
-    show "  ocsp-check domain server-name       Check OCSP response status for some host"
-    show "  0rtt-check domain server-name       Check 0-RTT support"
+    show "  ocsp-check domain [server-name]     Check OCSP response status for some host"
+    show "  0rtt-check domain [server-name]     Check 0-RTT support"
     show "  htpasswd user password              Generate record with MD5 password hash for .htpasswd files"
   fi
 
@@ -1005,13 +1133,13 @@ usage() {
 
   if [[ -n "$DARK" ]] ; then
     show "  ${CL_GREEN}--ecc, -E${CL_NORM} ${CL_DARK}........${CL_NORM} Generate ECC certificate"
-    show "  ${CL_GREEN}--size, -S ${CL_GREY}size${CL_NORM} ${CL_DARK}..${CL_NORM} Key size ${CL_DARK}(ECC: $MIN_ECC_SIZE-$MAX_ECC_SIZE / RSA: $MIN_RSA_SIZE-$MAX_RSA_SIZE)${CL_NORM}"
+    show "  ${CL_GREEN}--size, -s ${CL_GREY}size${CL_NORM} ${CL_DARK}..${CL_NORM} Key size ${CL_DARK}(ECC: $MIN_ECC_SIZE, $MAX_ECC_SIZE / RSA: $MIN_RSA_SIZE-$MAX_RSA_SIZE)${CL_NORM}"
     show "  ${CL_GREEN}--no-color, -nc${CL_NORM} ${CL_DARK}..${CL_NORM} Disable colors in output"
     show "  ${CL_GREEN}--help, -h${CL_NORM} ${CL_DARK}.......${CL_NORM} Show this help message"
     show "  ${CL_GREEN}--version, -v${CL_NORM} ${CL_DARK}....${CL_NORM} Show information about version"
   else
     show "  --ecc, -E        Generate ECC certificate"
-    show "  --size, -s size  Key size (ECC: $MIN_ECC_SIZE-$MAX_ECC_SIZE / RSA: $MIN_RSA_SIZE-$MAX_RSA_SIZE)"
+    show "  --size, -s size  Key size (ECC: $MIN_ECC_SIZE, $MAX_ECC_SIZE / RSA: $MIN_RSA_SIZE-$MAX_RSA_SIZE)"
     show "  --no-color, -nc  Disable colors in output"
     show "  --help, -h       Show this help message"
     show "  --version, -v    Show information about version"
@@ -1026,10 +1154,10 @@ usage() {
   show "  web-utils hpkp-gen domain.com.csr domain.com.backup.key"
   show "  ${CL_IT_DARK}Generate HTTP public key pinning (HPKP) header with server and backup pins${CL_NORM}"
   show ""
-  show "  web-utils ocsp-gen sever.crt issuer.crt"
+  show "  web-utils ocsp-gen server.crt issuer.crt"
   show "  ${CL_IT_DARK}Generate OCSP stapling file using server and issuer certificates${CL_NORM}"
   show ""
-  show "  web-utils ocsp-gen sever-chain.crt"
+  show "  web-utils ocsp-gen server-chain.crt"
   show "  ${CL_IT_DARK}Generate OCSP stapling file using certificate chain${CL_NORM}"
   show ""
   show "  web-utils ocsp-check essentialkaos.com"
@@ -1063,6 +1191,7 @@ about() {
 # Code: No
 # Echo: No
 showOptWarn() {
+  initColors
   error "Unknown option ${CL_BL_RED}${1}${CL_NORM}"
   exit 1
 }
@@ -1078,7 +1207,11 @@ unset opt optn optm optv optt optk
 optv="$*" ; optt=()
 
 while [[ -n "$1" ]] ; do
-  if [[ "$1" =~ \  && -n "$optn" ]] ; then
+  if [[ "$1" == "--" ]] ; then
+    shift
+    optt+=("$@")
+    break
+  elif [[ "$1" =~ \  && -n "$optn" ]] ; then
     declare "$optn=$1"
 
     unset optn && shift && continue
