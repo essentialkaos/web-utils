@@ -117,6 +117,7 @@ main() {
     "csr-config-gen") genCSRConfig "$@" ;;
     "crt-info")       showCRT "$@" ;;
     "crt-key-check")  checkCRTKey "$@" ;;
+    "key-info")       showKey "$@" ;;
     "self-signed")    genSelfSigned "$@" ;;
     "hpkp-gen")       genHPKPHeader "$@" ;;
     "ocsp-gen")       genOCSP "$@" ;;
@@ -322,6 +323,60 @@ showCRT() {
   show " ${CL_BOLD}Signature Algorithm:${CL_NORM}  ${sig_algo:-—}"
   show " ${CL_BOLD}Valid after:${CL_NORM}          ${valid_after_dt:-—}"
   show " ${CL_BOLD}Valid before:${CL_NORM}         ${valid_before_dt:-—}"
+  show ""
+
+  return 0
+}
+
+# Show information from private key file
+#
+# 1: Path to KEY file (String)
+#
+# Code: Yes
+# Echo: No
+showKey() {
+  local key="$1"
+
+  if [[ -z "$key" ]] ; then
+    usage
+    return 0
+  fi
+
+  if [[ ! -e "$key" ]] ; then
+    error "KEY file ${CL_BL_RED}${key}${CL_RED} does not exist"
+    return 1
+  fi
+
+  if [[ ! -r "$key" ]] ; then
+    error "KEY file ${CL_BL_RED}${key}${CL_RED} is not readable"
+    return 1
+  fi
+
+  if ! grep -q 'PRIVATE KEY' "$key" ; then
+    error "${CL_BL_RED}${key}${CL_RED} is not a private key file"
+    return 1
+  fi
+
+  local tmp_file key_size key_algo key_info curve
+
+  tmp_file=$(createTempFile) || return 1
+
+  if ! openssl pkey -in "$key" -noout -text -passin pass: > "$tmp_file" 2>/dev/null ; then
+    error "Error while reading private key"
+    return 1
+  fi
+
+  key_size=$(grep -m1 'Private-Key:' "$tmp_file" | sed -n 's/.*(\([0-9][0-9]*\) bit.*/\1/p')
+
+  if grep -q 'ASN1 OID:' "$tmp_file" ; then
+    curve=$(grep -m1 'ASN1 OID:' "$tmp_file" | cut -f2 -d':' | tr -d ' ')
+    key_info="ECC ${CL_GREY}(${key_size} bit${CL_NORM} ${CL_GREY}[${curve}])${CL_NORM}"
+  else
+    key_info="RSA ${CL_GREY}(${key_size} bit)${CL_NORM}"
+  fi
+
+  show ""
+  show " ${CL_BOLD}Key:${CL_NORM}  ${key_info:-—}"
   show ""
 
   return 0
@@ -1171,6 +1226,7 @@ usage() {
     show "  ${CL_YELLOW}csr-config-gen${CL_NORM} ${CL_GREY}domain${CL_NORM} ${CL_DARK}.............${CL_NORM} Generate OpenSSL configuration file for certificate signing request generation"
     show "  ${CL_YELLOW}crt-info${CL_NORM} ${CL_GREY}crt${CL_NORM} ${CL_DARK}......................${CL_NORM} Print info from certificate"
     show "  ${CL_YELLOW}crt-key-check${CL_NORM} ${CL_GREY}crt key${CL_NORM} ${CL_DARK}.............${CL_NORM} Check if certificate and private key match"
+    show "  ${CL_YELLOW}key-info${CL_NORM} ${CL_GREY}key${CL_NORM} ${CL_DARK}......................${CL_NORM} Print info from private key"
     show "  ${CL_YELLOW}self-signed${CL_NORM} ${CL_GREY}domain${CL_NORM} ${CL_DARK}................${CL_NORM} Generate self-signed certificate"
     show "${CL_DARK}┌ ${CL_YELLOW}hpkp-gen${CL_NORM} ${CL_GREY}csr backup${CL_NORM} ${CL_DARK}...............${CL_NORM} Generate HTTP public key pinning (HPKP) header from CSR file"
     show "${CL_DARK}│ ${CL_YELLOW}hpkp-gen${CL_NORM} ${CL_GREY}key backup${CL_NORM} ${CL_DARK}...............${CL_NORM} Generate HTTP public key pinning (HPKP) header from KEY file"
@@ -1187,6 +1243,7 @@ usage() {
     show "  csr-config-gen domain               Generate OpenSSL configuration file for certificate signing request generation"
     show "  crt-info crt                        Print info from certificate"
     show "  crt-key-check crt key               Check if certificate and private key match"
+    show "  key-info key                        Print info from private key"
     show "  self-signed domain                  Generate self-signed certificate"
     show "┌ hpkp-gen csr backup                 Generate HTTP public key pinning (HPKP) header from CSR file"
     show "│ hpkp-gen key backup                 Generate HTTP public key pinning (HPKP) header from KEY file"
