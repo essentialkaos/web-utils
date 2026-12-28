@@ -116,6 +116,7 @@ main() {
     "csr-info")       showCSR "$@" ;;
     "csr-config-gen") genCSRConfig "$@" ;;
     "crt-info")       showCRT "$@" ;;
+    "crt-key-check")  checkCRTKey "$@" ;;
     "self-signed")    genSelfSigned "$@" ;;
     "hpkp-gen")       genHPKPHeader "$@" ;;
     "ocsp-gen")       genOCSP "$@" ;;
@@ -322,6 +323,74 @@ showCRT() {
   show " ${CL_BOLD}Valid after:${CL_NORM}          ${valid_after_dt:-—}"
   show " ${CL_BOLD}Valid before:${CL_NORM}         ${valid_before_dt:-—}"
   show ""
+
+  return 0
+}
+
+# Check if certificate and private key match
+#
+# 1: Path to CRT file (String)
+# 2: Path to KEY file (String)
+#
+# Code: Yes
+# Echo: No
+checkCRTKey() {
+  local crt="$1"
+  local key="$2"
+
+  if [[ -z "$crt" || -z "$key" ]] ; then
+    usage
+    return 0
+  fi
+
+  if [[ ! -e "$crt" ]] ; then
+    error "CRT file ${CL_BL_RED}${crt}${CL_RED} does not exist"
+    return 1
+  fi
+
+  if [[ ! -r "$crt" ]] ; then
+    error "CRT file ${CL_BL_RED}${crt}${CL_RED} is not readable"
+    return 1
+  fi
+
+  if [[ ! -e "$key" ]] ; then
+    error "KEY file ${CL_BL_RED}${key}${CL_RED} does not exist"
+    return 1
+  fi
+
+  if [[ ! -r "$key" ]] ; then
+    error "KEY file ${CL_BL_RED}${key}${CL_RED} is not readable"
+    return 1
+  fi
+
+  if ! grep -q '\-BEGIN CERTIFICATE\-' "$crt" ; then
+    error "${CL_BL_RED}${crt}${CL_RED} is not a certificate file"
+    return 1
+  fi
+
+  if ! grep -q 'PRIVATE KEY' "$key" ; then
+    error "${CL_BL_RED}${key}${CL_RED} is not a private key file"
+    return 1
+  fi
+
+  local cert_pub key_pub
+
+  if ! cert_pub=$(openssl x509 -in "$crt" -pubkey -noout 2>/dev/null) ; then
+    error "Error while reading certificate ${CL_BL_RED}${crt}${CL_RED}"
+    return 1
+  fi
+
+  if ! key_pub=$(openssl pkey -in "$key" -pubout -passin pass: 2>/dev/null) ; then
+    error "Error while reading private key ${CL_BL_RED}${key}${CL_RED}"
+    return 1
+  fi
+
+  if [[ "$cert_pub" != "$key_pub" ]] ; then
+    error "Certificate ${CL_BL_RED}${crt}${CL_RED} and private key ${CL_BL_RED}${key}${CL_RED} do not match"
+    return 1
+  fi
+
+  show "Certificate and private key match" $GREEN
 
   return 0
 }
@@ -1101,6 +1170,7 @@ usage() {
     show "  ${CL_YELLOW}csr-info${CL_NORM} ${CL_GREY}csr${CL_NORM} ${CL_DARK}......................${CL_NORM} Print info from certificate signing request"
     show "  ${CL_YELLOW}csr-config-gen${CL_NORM} ${CL_GREY}domain${CL_NORM} ${CL_DARK}.............${CL_NORM} Generate OpenSSL configuration file for certificate signing request generation"
     show "  ${CL_YELLOW}crt-info${CL_NORM} ${CL_GREY}crt${CL_NORM} ${CL_DARK}......................${CL_NORM} Print info from certificate"
+    show "  ${CL_YELLOW}crt-key-check${CL_NORM} ${CL_GREY}crt key${CL_NORM} ${CL_DARK}.............${CL_NORM} Check if certificate and private key match"
     show "  ${CL_YELLOW}self-signed${CL_NORM} ${CL_GREY}domain${CL_NORM} ${CL_DARK}................${CL_NORM} Generate self-signed certificate"
     show "${CL_DARK}┌ ${CL_YELLOW}hpkp-gen${CL_NORM} ${CL_GREY}csr backup${CL_NORM} ${CL_DARK}...............${CL_NORM} Generate HTTP public key pinning (HPKP) header from CSR file"
     show "${CL_DARK}│ ${CL_YELLOW}hpkp-gen${CL_NORM} ${CL_GREY}key backup${CL_NORM} ${CL_DARK}...............${CL_NORM} Generate HTTP public key pinning (HPKP) header from KEY file"
@@ -1116,6 +1186,7 @@ usage() {
     show "  csr-info csr                        Print info from certificate signing request"
     show "  csr-config-gen domain               Generate OpenSSL configuration file for certificate signing request generation"
     show "  crt-info crt                        Print info from certificate"
+    show "  crt-key-check crt key               Check if certificate and private key match"
     show "  self-signed domain                  Generate self-signed certificate"
     show "┌ hpkp-gen csr backup                 Generate HTTP public key pinning (HPKP) header from CSR file"
     show "│ hpkp-gen key backup                 Generate HTTP public key pinning (HPKP) header from KEY file"
@@ -1159,6 +1230,9 @@ usage() {
   show ""
   show "  web-utils ocsp-gen server-chain.crt"
   show "  ${CL_IT_DARK}Generate OCSP stapling file using certificate chain${CL_NORM}"
+  show ""
+  show "  web-utils crt-key-check server.crt server.key"
+  show "  ${CL_IT_DARK}Check if certificate and private key match${CL_NORM}"
   show ""
   show "  web-utils ocsp-check essentialkaos.com"
   show "  ${CL_IT_DARK}Check OCSP response status for essentialkaos.com${CL_NORM}"
