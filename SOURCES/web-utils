@@ -357,7 +357,7 @@ showKey() {
     return 1
   fi
 
-  local tmp_file key_size key_algo key_info curve
+  local tmp_file key_size key_algo key_info curve checksum
 
   tmp_file=$(createTempFile) || return 1
 
@@ -375,8 +375,23 @@ showKey() {
     key_info="RSA ${CL_GREY}(${key_size} bit)${CL_NORM}"
   fi
 
+  if ! checksum=$( set -o pipefail
+    openssl pkey -in "$key" -pubout -passin pass: 2>/dev/null \
+      | openssl pkey -pubin -outform der 2>/dev/null \
+      | openssl dgst -sha256 \
+      | sed 's/^.*= //'
+  ) ; then
+    error "Error while calculating private key checksum"
+    return 1
+  fi
+
+  if [[ -n "$checksum" ]] ; then
+    checksum="${checksum:0:7}${CL_DARK}${checksum:7}${CL_NORM}"
+  fi
+
   show ""
-  show " ${CL_BOLD}Key:${CL_NORM}  ${key_info:-—}"
+  show " ${CL_BOLD}Key:${CL_NORM}       ${key_info:-—}"
+  show " ${CL_BOLD}Checksum:${CL_NORM}  ${checksum:-—}"
   show ""
 
   return 0
