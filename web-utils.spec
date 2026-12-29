@@ -2,7 +2,7 @@
 
 Summary:    Helpers for working with web server
 Name:       web-utils
-Version:    2.6.0
+Version:    2.7.0
 Release:    0%{?dist}
 Group:      Applications/System
 License:    Apache License, Version 2.0
@@ -50,6 +50,10 @@ rm -rf %{buildroot}
 ################################################################################
 
 %changelog
+* Tue Dec 29 2026 Anton Novojilov <andy@essentialkaos.com> - 2.7.0-0
+- Added SHA-256 checksum output to 'key-info'
+- Added more certificate information to 'crt-info' output
+
 * Mon Dec 28 2026 Anton Novojilov <andy@essentialkaos.com> - 2.6.0-0
 - Added command 'crt-key-check' for checking certificate and private key match
 - Added command 'key-info' for viewing information from private keys

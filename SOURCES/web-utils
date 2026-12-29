@@ -13,7 +13,7 @@ fi
 APP="WEB Utils"
 
 # Utility version
-VER="2.6.0"
+VER="2.7.0"
 
 ################################################################################
 
@@ -266,13 +266,22 @@ showCRT() {
   fi
 
   local tmp_file issuer subject alt_names
-  local sig_algo key_algo key_size key_info
+  local sig_algo key_algo key_size key_info curve
+  local cert_meta version serial self_signed fingerprint
+  local key_usage ext_key_usage basic_constraints
+  local subject_key_id authority_key_id
+  local ocsp_url ca_issuers_url crl_url policies tls_feature
   local valid_before valid_after valid_after_dt valid_before_dt
   local now valid_before_ts valid_days
 
   tmp_file=$(createTempFile) || return 1
 
   if ! openssl x509 -text -noout -in "$crt" > "$tmp_file" ; then
+    error "Error while reading CRT file"
+    return 1
+  fi
+
+  if ! cert_meta=$(openssl x509 -in "$crt" -noout -fingerprint -sha256 2>/dev/null) ; then
     error "Error while reading CRT file"
     return 1
   fi
@@ -285,11 +294,31 @@ showCRT() {
   sig_algo=$(grep 'Signature Algorithm:' "$tmp_file" | head -1 | cut -f2 -d':' | sed 's/^ \+//')
   key_algo=$(grep 'Public Key Algorithm:' "$tmp_file" | cut -f2 -d':' | sed 's/^ \+//')
   key_size=$(grep 'Public-Key:' "$tmp_file" | cut -f2 -d':')
+  version=$(grep -m1 'Version:' "$tmp_file" | sed 's/.*Version: *//' | cut -d ' ' -f 1)
+  serial=$(sed -n '/Serial Number:/{s/.*Serial Number: *//; /^$/n; s/^ *//; s/ *$//; p; q;}' "$tmp_file")
+  fingerprint=$(printf '%s\n' "$cert_meta" | grep -i 'fingerprint=' | cut -f2 -d '=')
+  key_usage=$(grep -A1 'X509v3 Key Usage:' "$tmp_file" | tail -1 | sed 's/^ *//')
+  ext_key_usage=$(grep -A1 'X509v3 Extended Key Usage:' "$tmp_file" | tail -1 | sed 's/^ *//')
+  basic_constraints=$(grep -A1 'X509v3 Basic Constraints:' "$tmp_file" | tail -1 | sed 's/^ *//')
+  subject_key_id=$(grep -A1 'X509v3 Subject Key Identifier:' "$tmp_file" | tail -1 | sed 's/^ *//')
+  authority_key_id=$(grep -A1 'X509v3 Authority Key Identifier:' "$tmp_file" | tail -1 | sed 's/^ *//; s/^keyid://')
+  ocsp_url=$(grep -m1 'OCSP - URI:' "$tmp_file" | sed 's/.*URI://')
+  ca_issuers_url=$(grep -m1 'CA Issuers - URI:' "$tmp_file" | sed 's/.*URI://')
+  crl_url=$(grep -m1 -A3 'X509v3 CRL Distribution Points:' "$tmp_file" | grep -m1 'URI:' | sed 's/.*URI://')
+  policies=$(grep -A20 'X509v3 Certificate Policies:' "$tmp_file" | sed -n 's/^ *Policy: *//p' | tr '\n' ',' | sed 's/,$//; s/,/, /g')
+  tls_feature=$(grep -A1 'TLS Feature:' "$tmp_file" | tail -1 | sed 's/^ *//')
 
   if [[ "$key_algo" == "id-ecPublicKey" ]] ; then
-    key_info="ECC${CL_GREY}${key_size}${CL_NORM}"
+    curve=$(grep -m1 'ASN1 OID:' "$tmp_file" | cut -f2 -d':' | tr -d ' ')
+    key_info="ECC${CL_GREY}${key_size}${curve:+ [${curve}]}${CL_NORM}"
   else
     key_info="RSA${CL_GREY}${key_size}${CL_NORM}"
+  fi
+
+  if [[ "$subject" == "$issuer" ]] ; then
+    self_signed="Yes"
+  else
+    self_signed="No"
   fi
 
   now=$(date +'%s')
@@ -316,13 +345,27 @@ showCRT() {
   fi
 
   show ""
-  show " ${CL_BOLD}Key:${CL_NORM}                  ${key_info:-—}"
-  show " ${CL_BOLD}Subject:${CL_NORM}              ${subject:-—}"
-  show " ${CL_BOLD}Alt Names:${CL_NORM}            ${alt_names:-—}"
-  show " ${CL_BOLD}Issuer:${CL_NORM}               ${issuer:-—}"
-  show " ${CL_BOLD}Signature Algorithm:${CL_NORM}  ${sig_algo:-—}"
-  show " ${CL_BOLD}Valid after:${CL_NORM}          ${valid_after_dt:-—}"
-  show " ${CL_BOLD}Valid before:${CL_NORM}         ${valid_before_dt:-—}"
+  show " ${CL_BOLD}Key:${CL_NORM}                   ${key_info:-—}"
+  show " ${CL_BOLD}Version:${CL_NORM}               ${version:-—}"
+  show " ${CL_BOLD}Serial:${CL_NORM}                ${serial:-—}"
+  show " ${CL_BOLD}Self-signed:${CL_NORM}           ${self_signed:-—}"
+  show " ${CL_BOLD}Subject:${CL_NORM}               ${subject:-—}"
+  show " ${CL_BOLD}Alt Names:${CL_NORM}             ${alt_names:-—}"
+  show " ${CL_BOLD}Issuer:${CL_NORM}                ${issuer:-—}"
+  show " ${CL_BOLD}Signature Algorithm:${CL_NORM}   ${sig_algo:-—}"
+  show " ${CL_BOLD}Valid after:${CL_NORM}           ${valid_after_dt:-—}"
+  show " ${CL_BOLD}Valid before:${CL_NORM}          ${valid_before_dt:-—}"
+  show " ${CL_BOLD}SHA256 Fingerprint:${CL_NORM}    ${fingerprint:-—}"
+  show " ${CL_BOLD}Key Usage:${CL_NORM}             ${key_usage:-—}"
+  show " ${CL_BOLD}Extended Key Usage:${CL_NORM}    ${ext_key_usage:-—}"
+  show " ${CL_BOLD}Basic Constraints:${CL_NORM}     ${basic_constraints:-—}"
+  show " ${CL_BOLD}Subject Key ID:${CL_NORM}        ${subject_key_id:-—}"
+  show " ${CL_BOLD}Authority Key ID:${CL_NORM}      ${authority_key_id:-—}"
+  show " ${CL_BOLD}OCSP URL:${CL_NORM}              ${ocsp_url:-—}"
+  show " ${CL_BOLD}CA Issuers URL:${CL_NORM}        ${ca_issuers_url:-—}"
+  show " ${CL_BOLD}CRL Distribution:${CL_NORM}      ${crl_url:-—}"
+  show " ${CL_BOLD}Certificate Policies:${CL_NORM}  ${policies:-—}"
+  show " ${CL_BOLD}TLS Feature:${CL_NORM}           ${tls_feature:-—}"
   show ""
 
   return 0
@@ -357,7 +400,7 @@ showKey() {
     return 1
   fi
 
-  local tmp_file key_size key_algo key_info curve
+  local tmp_file key_size key_algo key_info curve checksum
 
   tmp_file=$(createTempFile) || return 1
 
@@ -375,8 +418,23 @@ showKey() {
     key_info="RSA ${CL_GREY}(${key_size} bit)${CL_NORM}"
   fi
 
+  if ! checksum=$( set -o pipefail
+    openssl pkey -in "$key" -pubout -passin pass: 2>/dev/null \
+      | openssl pkey -pubin -outform der 2>/dev/null \
+      | openssl dgst -sha256 \
+      | sed 's/^.*= //'
+  ) ; then
+    error "Error while calculating private key checksum"
+    return 1
+  fi
+
+  if [[ -n "$checksum" ]] ; then
+    checksum="${checksum:0:7}${CL_DARK}${checksum:7}${CL_NORM}"
+  fi
+
   show ""
-  show " ${CL_BOLD}Key:${CL_NORM}  ${key_info:-—}"
+  show " ${CL_BOLD}Key:${CL_NORM}       ${key_info:-—}"
+  show " ${CL_BOLD}Checksum:${CL_NORM}  ${checksum:-—}"
   show ""
 
   return 0
